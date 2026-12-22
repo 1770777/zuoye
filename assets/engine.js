@@ -27,7 +27,7 @@ function parseLibrary(text) {
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (!line) continue;
-    if (/^(私教-|团课-|波速球-|甜甜圈-|Tabata-)/.test(line)) {
+    if (/^(私教-|团课-|波速球-|甜甜圈-|Tabata-)/.test(line) || /[：:]$/.test(line)) {
       if (title && actions.length) lib.set(title, actions);
       title = line.replace(/[：:]+$/, "").trim();
       actions = [];
@@ -45,11 +45,13 @@ class RotationManager {
     this.lib = lib;
     const defs = {
       "腰腹": ["私教-腰腹 1", "私教-腰腹 2", "私教-腹部 3"],
-      "臀腿": ["私教-臀腿 1", "私教-臀腿 2", "私教-臀腿 3"],
+      "臀腿": ["私教-臀腿 1", "私教-臀腿 2", "私教-臀腿 3", "私教-臀腿 4"],
       "肩背": ["私教-肩背 1", "私教-肩背 2"],
       "瑜伽-上肢": ["私教-瑜伽-上肢 1", "私教-瑜伽-上肢 2"],
       "瑜伽-下肢": ["私教-瑜伽-下肢 1", "私教-瑜伽-下肢 2"],
-      "孕期": ["私教-孕期-普拉提", "私教-孕期-瑜伽"],
+      "孕期-瑜伽": ["私教-孕期-瑜伽 1", "私教-孕期-瑜伽 2", "私教-孕期-瑜伽"],
+      "孕期": ["私教-孕期-普拉提", "私教-孕期-瑜伽 1", "私教-孕期-瑜伽 2", "私教-孕期-瑜伽"],
+      "综合": ["私教-综合 1", "私教-综合 2", "私教-综合 3"],
     };
     this.series = {};
     for (const [key, list] of Object.entries(defs)) {
@@ -183,8 +185,9 @@ function queryActions(ctx, nameOrClass, cleanName, part, duration, rotation, day
   const is30 = duration === "30分钟" || text.includes("30min") || text.includes("30分");
 
   if (is30) {
-    if (text.includes("盘髋") && lib.get("私教-盘髋 30min")) {
-      return [...lib.get("私教-盘髋 30min")];
+    const pankuan30 = lib.get("私教-瑜伽-盘髋 30min") || lib.get("私教-盘髋 30min");
+    if (text.includes("盘髋") && pankuan30) {
+      return [...pankuan30];
     }
     if (!text.includes("瑜伽") && !text.includes("普拉提") && hasAny(text, KNIFE_KEYWORDS)) {
       if (part.includes("股四头肌") || part.includes("阔筋膜张肌")) return [part.trim()];
@@ -207,11 +210,11 @@ function queryActions(ctx, nameOrClass, cleanName, part, duration, rotation, day
     return [...(lib.get(`私教-筋膜刀-${kind}`) || defaults[kind] || [])];
   }
 
-  // 团课 / 燃脂特色课
+  // 团课 / 燃脂特色课 / 无前缀主题课（如骨盆正位、肩颈释放）
   for (const [title, acts] of lib) {
     if (!acts.length) continue;
-    if (/^(团课-|波速球-|甜甜圈-|Tabata-)/.test(title)) {
-      const pure = title.replace("团课-", "").trim();
+    if (!title.startsWith("私教-")) {
+      const pure = title.replace(/^团课-/, "").trim();
       if (pure && (text.includes(pure) || text.includes(pure.replace("-燃脂", "")))) {
         return [...acts];
       }
@@ -279,12 +282,13 @@ function queryActions(ctx, nameOrClass, cleanName, part, duration, rotation, day
   }
 
   // 显式指定方案
-  const explicitMatch = text.match(/(?:腰腹|腹部|臀腿|肩背|瑜伽|孕期|综合)\s*(?:第)?\s*([123])/);
+  const explicitMatch = text.match(/(?:腰腹|腹部|臀腿|肩背|瑜伽|孕期|综合)\s*(?:第)?\s*([1-9])/);
   const explicitNum = explicitMatch ? explicitMatch[1] : null;
+  const pankuan = lib.get("私教-瑜伽-盘髋") || lib.get("私教-盘髋");
 
   // 瑜伽优先
   if (text.includes("瑜伽") && !text.includes("孕期")) {
-    if (text.includes("盘髋") && lib.get("私教-盘髋")) return [...lib.get("私教-盘髋")];
+    if (text.includes("盘髋") && pankuan) return [...pankuan];
     if (text.includes("全身") && lib.get("私教-瑜伽-全身")) return [...lib.get("私教-瑜伽-全身")];
     let res = null;
     if (hasAny(text, ["上肢", "肩", "背"])) {
@@ -309,16 +313,24 @@ function queryActions(ctx, nameOrClass, cleanName, part, duration, rotation, day
     const res = rotation.getVariant("肩背", cleanName, explicitNum, day);
     if (res) return res;
   }
-  if (text.includes("盘髋") && lib.get("私教-盘髋")) return [...lib.get("私教-盘髋")];
+  if (text.includes("盘髋") && pankuan) return [...pankuan];
 
   if (text.includes("孕期")) {
-    if (text.includes("瑜伽") && lib.get("私教-孕期-瑜伽")) return [...lib.get("私教-孕期-瑜伽")];
+    if (text.includes("瑜伽")) {
+      const res = rotation.getVariant("孕期-瑜伽", cleanName, explicitNum, day);
+      if (res) return res;
+    }
     if (text.includes("普拉提") && lib.get("私教-孕期-普拉提")) return [...lib.get("私教-孕期-普拉提")];
     const res = rotation.getVariant("孕期", cleanName, explicitNum, day);
     if (res) return res;
   }
 
-  if (text.includes("综合") && lib.get("私教-综合 1")) return [...lib.get("私教-综合 1")];
+  if (text.includes("综合")) {
+    const res = rotation.getVariant("综合", cleanName, explicitNum, day);
+    if (res) return res;
+  }
+
+  if (text.includes("体验") && lib.get("私教-体验")) return [...lib.get("私教-体验")];
 
   // 学员历史档案兜底（和桌面版同顺序：先“同部位”，再“只看姓名”）
   const history = ctx.history || [];
